@@ -1,0 +1,117 @@
+{
+  "users": [
+    {
+      "_id": "usr_demo_parent_001",
+      "id": "usr_demo_parent_001",
+      "email": "parent@clms.com",
+      "passwordHash": "$2b$10$ThCmA.u6Gqbwwac6gufS3O6ktMNtoX9bqp3.Q5fgA227J4uzT6VfC",
+      "phone": "+84901234567",
+      "name": "Sarah Jenkins (Parent)",
+      "childrenList": [
+        "chd_demo_emma_001"
+      ],
+      "createdAt": "2026-11-23T02:10:11.753Z"
+    }
+  ],
+  "children": [
+    {
+      "_id": "chd_demo_emma_001",
+      "id": "chd_demo_emma_001",
+      "deviceId": "ARDUINO_CHILD_001",
+      "childName": "Emma",
+      "parentId": "usr_demo_parent_001",
+      "lastLocation": {
+        "lat": 10.78,
+        "lng": 106.68,
+        "accuracy": 4,
+        "timestamp": 1795400285
+      },
+      "battery": 85,
+      "status": "OUT_OF_BOUNDS",
+      "lastSeen": "2026-11-23T02:18:05.249Z",
+      "createdAt": "2026-11-23T02:10:11.753Z"
+    }
+  ],
+  "geofences": [
+    {
+      "_id": "geo_demo_home_001",
+      "id": "geo_demo_home_001",
+      "name": "Home Safe Area",
+      "parentId": "usr_demo_parent_001",
+      "childId": "chd_demo_emma_001",
+      "type": "CIRCULAR",
+      "center": {
+        "lat": 10.762622,
+        "lng": 106.660172
+      },
+      "radiusMeters": 250,
+      "polygonPoints": [],
+      "isActive": true,
+      "createdAt": "2026-11-23T02:10:11.753Z"
+    },
+    {
+      "_id": "geo_demo_school_002",
+      "id": "geo_demo_school_002",
+      "name": "Primary School Zone",
+      "parentId": "usr_demo_parent_001",
+      "childId": "chd_demo_emma_001",
+      "type": "FOUR_POINT",
+      "center": null,
+      "radiusMeters": 0,
+      "polygonPoints": [
+        {
+          "lat": 10.764,
+          "lng": 106.662
+        },
+        {
+          "lat": 10.766,
+          "lng": 106.662
+        },
+        {
+          "lat": 10.766,
+          "lng": 106.665
+        },
+        {
+          "lat": 10.764,
+          "lng": 106.665
+        }
+      ],
+      "isActive": true,
+      "createdAt": "2026-11-23T02:10:11.753Z"
+    }
+  ],
+  "alerts": [
+    {
+      "_id": "id_20wm25jmwsmz29o",
+      "id": "id_20wm25jmwsmz29o",
+      "resolved": false,
+      "timestamp": 1795400285,
+      "createdAt": "2026-11-23T02:18:05.244Z",
+      "childId": "chd_demo_emma_001",
+      "parentId": "usr_demo_parent_001",
+      "type": "OUT_OF_BOUNDS",
+      "message": "⚠️ Alert: Emma has left all defined safe zones! Current coordinates: (10.78000, 106.68000)",
+      "location": {
+        "lat": 10.78,
+        "lng": 106.68
+      },
+      "battery": 85
+    },
+    {
+      "_id": "id_riqm7jnmwsmykii",
+      "id": "id_riqm7jnmwsmykii",
+      "resolved": false,
+      "timestamp": 1795400262,
+      "createdAt": "2026-11-23T02:17:42.234Z",
+      "childId": "chd_demo_emma_001",
+      "parentId": "usr_demo_parent_001",
+      "type": "OUT_OF_BOUNDS",
+      "message": "⚠️ Alert: Emma has left all defined safe zones! Current coordinates: (10.78000, 106.68000)",
+      "location": {
+        "lat": 10.78,
+        "lng": 106.68
+      },
+      "battery": 85
+    }
+  ]
+}
