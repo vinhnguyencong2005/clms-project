@@ -68,12 +68,11 @@ function broadcastTelemetry(child, telemetry) {
     timestamp: Date.now()
   };
 
-  // Broadcast to parent's room and global telemetry channel
+  // Broadcast only to the owning parent's room and device subscribers
   if (child.parentId) {
     io.to(`parent_${child.parentId}`).emit('DEVICE_TELEMETRY', payload);
   }
   io.to(`device_${child.deviceId}`).emit('DEVICE_TELEMETRY', payload);
-  io.emit('TELEMETRY_UPDATE', payload);
 }
 
 /**
@@ -85,8 +84,6 @@ function broadcastAlert(parentId, alertData) {
   if (parentId) {
     io.to(`parent_${parentId}`).emit('ALERT_EVENT', alertData);
   }
-  // Also emit globally for any active dashboard listener
-  io.emit('ALERT_EVENT', alertData);
 }
 
 /**
@@ -103,7 +100,6 @@ function broadcastDeviceStatus(child, statusPayload) {
   if (child.parentId) {
     io.to(`parent_${child.parentId}`).emit('DEVICE_STATUS', payload);
   }
-  io.emit('DEVICE_STATUS', payload);
 }
 
 module.exports = {

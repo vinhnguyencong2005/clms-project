@@ -128,12 +128,10 @@ export default function Dashboard() {
     };
 
     socket.on('DEVICE_TELEMETRY', handleTelemetry);
-    socket.on('TELEMETRY_UPDATE', handleTelemetry);
     socket.on('ALERT_EVENT', handleAlert);
 
     return () => {
       socket.off('DEVICE_TELEMETRY', handleTelemetry);
-      socket.off('TELEMETRY_UPDATE', handleTelemetry);
       socket.off('ALERT_EVENT', handleAlert);
     };
   }, []);
