@@ -1,200 +1,131 @@
-# Children's Location Monitoring System (CLMS)
+# CLMS — Children's Location Monitoring System
 
-A real-time, privacy-focused IoT tracking and geofencing platform designed for parents to monitor their children's safety. Built with **React.js**, **Node.js + Express**, **Socket.io**, and **MQTT**.
-
----
-
-## 🏛 System Architecture
-
-```text
- [ Arduino / GPS Device ]  --(MQTT via TLS)-->  [ MQTT Broker (Aedes / Mosquitto / EMQX) ]
-                                                              │
-                                                       (Pub / Sub)
-                                                              ▼
- [ React.js Parent Web UI ]  <--(WebSockets/REST)--  [ Node.js + Express Backend ]
-                                                       (Auth, Geofence Engine, DB)
-```
-
-1. **Hardware Tracker (Edge Node)**:
-   - Reads GPS NMEA sentences from u-blox NEO-6M / SIM7000 via Serial using TinyGPS++.
-   - Filters fixes by accuracy (HDOP $\le 3.0$) and satellite count ($\ge 4$).
-   - Publishes GPS coordinates & battery levels over MQTT every 5–10s.
-   - Power management: triggers low-battery status if $< 20\%$, throttles to 30s interval if $< 10\%$.
-2. **Backend**:
-   - Subscribes to `clms/devices/+/telemetry` and `clms/devices/+/status`.
-   - Runs the **Geofence Processing Engine**:
-     - **Circular zones**: Haversine distance formula ($\text{Distance} \le \text{Radius} \implies \text{Safe}$).
-     - **4-Point zones**: Ray-Casting (Point-in-Polygon) algorithm.
-   - Pushes instantaneous WebSocket events (`ALERT_OUT_OF_BOUNDS`, `ALERT_LOW_BATTERY`) to connected parents.
-   - Zero-dependency ready: operates out-of-the-box with persistent local JSON store or connects to MongoDB. Includes an in-process embedded MQTT broker for local testing.
-3. **Parent Web Portal (React.js)**:
-   - Real-time Leaflet OpenStreetMap with live marker pulse and GPS accuracy circle.
-   - Interactive Geofence Drawer: click-to-draw circular safe zones and 4-point bounding polygons.
-   - Real-time toast alerts with synthesized Web Audio alarm chimes.
-   - Integrated hardware simulator panel right on the dashboard.
+This project implements the **Children's Location Monitoring System (CLMS)** designed in [ASE-Project.md](ASE-Project.md), starting with a lightweight Kotlin Android app (`android-gps-tracker/`) to collect live GPS data from a child's smartphone.
 
 ---
 
-## 🚀 Quick Start Guide
+## System Overview (from `ASE-Project.md`)
 
-### Prerequisites
-- Node.js (v18+) & npm
+- **Actors**: Parents, Automated CLMS System, and Child GPS Device (smartphone).
+- **Architecture**: **Layered Modular Monolith** combined with **Event-Driven Architecture (EDA)** and **Fault-Tolerant Backup Modules**.
+- **Core Capabilities**:
+  - Parent registration, login (password + OTP + 5-attempt lockout), password reset, and child/device pairing.
+  - Safe-zone definition via **Circular Area** (center point + radius 50–2,000 m) or **4-Point Polygon**.
+  - Continuous GPS telemetry with network fallback (Wi-Fi/cell), accuracy & battery reporting, and offline buffering.
+  - Real-time geofence evaluation, out-of-area alerting (Push + SMS/Email fallback), and device health monitoring.
 
-### 1. Launch All Services (Backend & Frontend)
-Run the root command to launch both servers concurrently:
+---
+
+## 5-Phase Implementation Plan
+
+### Phase 1 — Child GPS Collector Android App (Kotlin) `[Implemented]`
+Located in [`android-gps-tracker/`](android-gps-tracker/).
+- Collects live location via `FusedLocationProviderClient` (high-accuracy GPS with automatic network/Wi-Fi fallback via `LocationManager` when Google Play Services is unavailable).
+- Runs as a foreground service (`FOREGROUND_SERVICE_LOCATION`) with **no manual interval override**, enforcing the CLMS automatic interval policy:
+  1. **2s (Non-negotiable)** when the server flags the device as near the geofence edge (overrides low battery).
+  2. **30s (Power-saving)** when battery `< 10%` (**SR1**).
+  3. **10s (Default)** during normal monitoring (**Question 6**).
+- Records `deviceId`, monotonic `sequenceNumber` (prevents stale/out-of-order updates per **S4**), `latitude`, `longitude`, `accuracyMeters`, `altitudeMeters`, `speedMps`, `provider`, `batteryPercent` (**SR1**), `samplingIntervalSec`, and UTC ISO-8601 `timestampUtc` (**S1**).
+- Logs every point locally to CSV (`gps_session.csv`) with one-tap **Export CSV** and **Clear Log**.
+- Optional **Stream to Server** toggle that `POST`s JSON telemetry to a configurable endpoint, reads server edge directives from HTTP 2xx JSON responses, and buffers unsent JSON lines locally (`pending_upload.jsonl`) when offline (**Reliability / SEC3**).
+
+### Phase 2 — Core Backend (Layered Modular Monolith + EDA) `[Implemented]`
+Located in [`backend/`](backend/) (Node.js + TypeScript + Express + `sql.js` local SQLite).
+5 independent modules following `Controller -> Service -> Domain -> Repository -> Schema`:
+1. **Authentication Module** (`src/modules/auth/`): Registration, login, OTP 2FA, JWT issuance, password reset, 5-attempt lockout (**SEC2**).
+2. **Child Management Module** (`src/modules/children/`): Child profile registration, parent-child ownership mapping, per-device token provisioning (**SEC3**).
+3. **Geofence Management Module** (`src/modules/geofences/`): Circular (50–2,000 m radius validation per **O1**) and 4-point polygon CRUD, strict parent ownership checks, re-authentication before edits/deletes, and change audit log (**SEC2**).
+4. **Location Monitoring Module** (`src/modules/location/`):
+   - Timestamp + sequence number deduplication (**S4**).
+   - Low-accuracy filtering (`>100 m`) and `"Location Unknown"` (`>60 s`) tracking (**SR2**).
+   - Haversine distance (circle) and ray-casting point-in-polygon (4-point area) checks with 5 m edge tolerance and UTC active-hour evaluation including midnight wraparound (**S1**).
+   - 2-consecutive-reading confirmation within 2 s near boundaries (`<= 100 m`), returning `{ nearEdge, zoneStatus, samplingIntervalSec }` so the Android app automatically switches to **2 s** non-negotiable mode.
+   - Background `DeviceStatusMonitor` checking battery `<20%` / `<10%` (**SR1**), no-fix `>60 s` (**SR2**), and offline `>10 min` (**O2**).
+5. **Notification Module** (`src/modules/notifications/`): Event-driven alert persistence, real-time SSE delivery, and 10 s receipt fallback to `NotificationBackupService` (SMS/Email log fallback per **S2** & **Question 5/7**).
+- **Storage**: Local SQLite (`backend/data/clms.sqlite`) with **AES-256-GCM** encrypted coordinates at rest (**SEC1**).
+
+### Phase 3 — Parent Web UI `[Implemented]`
+Located in [`backend/public/`](backend/public/) and served on the same port (`8080`) as the API.
+- Login with OTP, registration, and password reset.
+- Child & GPS device pairing (`child-device-01`), copyable device token, and auto-detected Android endpoint URL.
+- Live Leaflet + OpenStreetMap map displaying child marker, accuracy radius circle, movement trail, and `"Location Unknown"` warning after 60 s (**SR2 / H1**).
+- Interactive Circle (50–2,000 m preview) and 4-Point Polygon editor with optional UTC active hours, re-authentication modal (**SEC2**), audit log viewer, and click-to-simulate GPS test mode.
+- Real-time SSE alerts panel with severity badges, delivery channel tag, and Ack / Ack All.
+
+### Phase 4 — Event-Driven Processing, Safety & Fault Tolerance
+- **Replicated Message Queue**: `GPS Location Received Event` and `Child Outside Area Event` decouple ingestion from alerting.
+- **Device Status Monitor**:
+  - **SR1**: Low-battery alert below 20%; power-saving mode below 10% (30s interval) + last-known location before shutdown.
+  - **SR2 / O2**: No-fix alert after 60s; device-offline alert after 10 min.
+- **Backup Modules (Separate Node, Core Functions Only)**: `Location Monitoring Backup Service` and `Notification Backup Service` with **SMS / Email fallback** if Push (FCM/APNs) fails (**Question 5 & Question 7**).
+- **Edge Security & Failover**: Active/standby Nginx reverse proxy enforcing **TLS 1.3** (**SEC1**), IP rate limiting (**SEC3**), and JWT validation middleware.
+
+### Phase 5 — Verification & Dependability Testing
+- Unit and boundary tests for circle/polygon edge cases, floating-point precision, and UTC midnight wraparound (**S1**).
+- Fault-injection drills: indoor GPS loss + accuracy rejection (**SR2**), battery <20% / <10% behavior (**SR1**), network disconnect + offline buffer replay, and primary-to-backup failover (< 5 min recovery).
+
+---
+
+## Quick Start: Core Backend + Parent Web UI
+
+### 1. Run the Backend & Parent Web UI Locally
+Requires **Node.js 20+** installed:
 ```bash
-cd /home/vinhnc/.gemini/antigravity/scratch/clms-project
+cd backend
+npm install
+npm test
 npm run dev
 ```
-
-This starts:
-- **Backend API & WebSockets**: `http://localhost:5000`
-- **Embedded MQTT Broker**: `tcp://localhost:1883`
-- **React Frontend**: `http://localhost:3000`
-
----
-
-## 🔑 Pre-configured Demo Account
-
-| Email | Password | Linked Child | Device ID |
-|-------|----------|--------------|-----------|
-| `parent@clms.com` | `password123` | Emma | `ARDUINO_CHILD_001` |
-
-> *Tip: On the Login screen, click **"Fill Pre-configured Demo Account"** to log in with a single click.*
+1. Open `http://localhost:8080` in your browser -> **Register** a parent account -> **Login** (enter the Dev OTP shown in the UI/console).
+2. Add a child with Device ID `child-device-01` (matching the Android app).
+3. Click on the map to create a Circular or 4-Point safe zone.
+4. On the Android Emulator, set **Server Endpoint** to `http://10.0.2.2:8080/api/v1/locations` (or `http://<your-PC-LAN-IP>:8080/api/v1/locations` on a physical phone over the same Wi-Fi), toggle **Stream to Server** ON, and tap **Start Live Tracking**.
 
 ---
 
-## 🧪 Testing with the Hardware Simulator
+## Quick Start: Android Live GPS Collector (`android-gps-tracker/`)
 
-You don't need physical hardware to test the system! You can simulate GPS movement in two ways:
+### 1. Open and Run in Android Studio
+1. Open **Android Studio** -> **Open** -> select `c:\Users\ducnc\ASE\clms-project\android-gps-tracker`.
+2. Let Gradle sync (uses AGP `8.7.3`, Kotlin `2.0.21`, Gradle `8.9`, `minSdk 26`, `compileSdk 35`).
+3. Run on:
+   - **Physical Android phone** (enable USB Debugging, walk outside or move around for live GPS fixes), or
+   - **Android Emulator** (open **Extended Controls (`...`) -> Location**, pick a coordinate or import a GPX/KML route and click **Play**).
 
-### Option A: Using the In-Browser Dashboard Simulator
-1. Open `http://localhost:3000` and sign in.
-2. Scroll to the **"Hardware & GPS Live Simulator"** card under the map.
-3. Click:
-   - **Move Inside Zone**: Returns coordinates to safe home center.
-   - **Trigger Breach Alert**: Teleports child ~700m away, firing `ALERT_OUT_OF_BOUNDS`.
-   - **Low Battery**: Drops tracker battery to 14%, firing `ALERT_LOW_BATTERY`.
-   - **Start Auto-Walk**: Automatically walks a route crossing the safe zone boundary every 4s.
+### 2. Collect and Export GPS Data
+1. Grant **Location** (and **Notifications** on Android 13+) when prompted.
+2. Set a **Device ID** (e.g., `child-device-01`). The sampling interval is controlled automatically (`10s` default, `30s` below `10%` battery, or `2s` non-negotiable when the server reports near-edge).
+3. Tap **Start Live Tracking**. Live coordinates, accuracy, provider, speed, battery %, active interval mode, sequence number, and UTC timestamp update in real time and append to `gps_session.csv`.
+4. Tap **Export CSV** to share or save the recorded dataset (`device_id,sequence_number,timestamp_utc,latitude,longitude,accuracy_m,altitude_m,speed_mps,provider,battery_pct,interval_sec`).
 
-### Option B: Using the Node.js CLI Simulator
-In a separate terminal:
-```bash
-npm run simulator
-```
-Interactive terminal controls:
-- Press `[1]`: Send 1x Telemetry (Safe Zone Center)
-- `[2]`: Step along realistic neighborhood walking route
-- `[3]`: Teleport outside safe zone (breach)
-- `[4]`: Teleport back inside safe zone
-- `[5]`: Simulate Low Battery (14%)
-- `[A]`: Start auto-walking mode
+### 3. Optional: Stream Live JSON to a Backend Server
+Toggle **Stream to Server** ON and set the endpoint URL (e.g., `http://10.0.2.2:8080/api/v1/locations` from the Android Emulator to your host PC). Each reading sends:
 
----
-
-## 📡 MQTT Topic & Payload Specifications
-
-### 1. Telemetry Topic
-`clms/devices/{deviceId}/telemetry`
-
-**Payload (JSON)**:
 ```json
 {
-  "deviceId": "ARDUINO_CHILD_001",
-  "lat": 10.762622,
-  "lng": 106.660172,
-  "accuracy": 4.5,
-  "battery": 88,
-  "timestamp": 1700726400
+  "deviceId": "child-device-01",
+  "sequenceNumber": 12,
+  "timestampUtc": "2026-12-06T01:55:10.123Z",
+  "latitude": 10.772540,
+  "longitude": 106.698020,
+  "accuracyMeters": 6.5,
+  "altitudeMeters": 12.0,
+  "speedMps": 1.2,
+  "provider": "fused",
+  "batteryPercent": 87,
+  "lowBattery": false,
+  "samplingIntervalSec": 10
 }
 ```
 
-### 2. Device Status Topic
-`clms/devices/{deviceId}/status`
+The server can force the non-negotiable **2s** near-edge mode (or return to normal policy) by replying with HTTP `200 OK` and JSON:
 
-**Payload (JSON)**:
 ```json
 {
-  "deviceId": "ARDUINO_CHILD_001",
-  "status": "LOW_BATTERY",
-  "battery": 15,
-  "timestamp": 1700726400
+  "nearEdge": true
 }
 ```
 
----
+*(Also accepted: `{"zoneStatus": "NEAR_EDGE"}` / `"OUTSIDE"` / `"SAFE"` / `"INSIDE"`, or `{"samplingIntervalSec": 2}`.)*
 
-## 📐 Mathematical Geofence Algorithms
-
-### 1. Circular Safe Zone (Haversine Distance)
-Computes the great-circle distance between child $(lat_1, lng_1)$ and safe zone center $(lat_2, lng_2)$:
-
-$$\Delta\phi = (lat_2 - lat_1) \cdot \frac{\pi}{180}, \quad \Delta\lambda = (lng_2 - lng_1) \cdot \frac{\pi}{180}$$
-
-$$a = \sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta\lambda}{2}\right)$$
-
-$$d = 2 R \cdot \text{atan2}(\sqrt{a}, \sqrt{1 - a})$$
-
-$$\text{If } d \le \text{radiusMeters} \implies \textbf{Inside Safe Zone}$$
-
-### 2. Four-Point Safe Zone (Ray-Casting Algorithm)
-Casts an imaginary horizontal ray from coordinate $(lat, lng)$ to infinity and tests intersections with each of the 4 polygon segments:
-
-$$\text{Intersections is Odd} \implies \textbf{Inside Polygon}$$
-
----
-
-## 🛠 Project Directory Structure
-
-```text
-clms-project/
-├── clms-backend/
-│   ├── src/
-│   │   ├── config/          # Database (MongoDB / JSON fallback) & MQTT config
-│   │   ├── controllers/     # Auth, Children, Geofences, Notifications
-│   │   ├── middleware/      # JWT validation, Rate limiters
-│   │   ├── models/          # User, Child, Geofence, AlertHistory schemas
-│   │   ├── services/        # MQTT Listener, Geofence Engine, Socket.io, Embedded Aedes Broker
-│   │   ├── utils/           # Haversine distance & Ray-Casting math utilities
-│   │   ├── app.js           # Express app setup
-│   │   └── server.js        # Server bootstrapper
-│   └── package.json
-├── clms-frontend/
-│   ├── src/
-│   │   ├── components/      # Leaflet Map, NotificationToast, Navbar, SimulatorControls
-│   │   ├── context/         # AuthContext with auto token verification
-│   │   ├── pages/           # Dashboard, GeofenceManager, ChildProfile, Login, Register
-│   │   ├── services/        # Axios API client, Socket.io client
-│   │   └── utils/           # Web Audio alert tone synthesizer
-│   └── package.json
-├── hardware/
-│   ├── clms_gps_node/
-│   │   └── clms_gps_node.ino # Complete Arduino/ESP32 C++ firmware
-│   └── README.md             # Hardware wiring & flashing guide
-├── simulator/
-│   ├── deviceSimulator.js    # Interactive CLI edge node simulator
-│   └── package.json
-├── package.json              # Monorepo task runner (npm run dev)
-└── README.md
-```
-
----
-
-## 🔌 REST API Endpoints
-
-| Method | Endpoint | Description | Auth Required |
-|--------|----------|-------------|---------------|
-| `POST` | `/api/auth/register` | Register new parent account | No |
-| `POST` | `/api/auth/login` | Sign in & receive JWT token | No |
-| `GET`  | `/api/auth/me` | Fetch authenticated parent profile | Yes |
-| `GET`  | `/api/children` | List linked children and devices | Yes |
-| `POST` | `/api/children` | Link new child / device | Yes |
-| `PUT`  | `/api/children/:id` | Update child name / device ID | Yes |
-| `DELETE` | `/api/children/:id` | Remove child and associated fences | Yes |
-| `POST` | `/api/children/:id/simulate-location` | Push mock location fix | Yes |
-| `GET`  | `/api/geofences` | Fetch configured safe zones | Yes |
-| `POST` | `/api/geofences` | Create Circular or 4-Point zone | Yes |
-| `PUT`  | `/api/geofences/:id` | Toggle active / update boundaries | Yes |
-| `DELETE` | `/api/geofences/:id` | Delete geofence | Yes |
-| `GET`  | `/api/notifications` | Fetch security alert logs | Yes |
-| `PUT`  | `/api/notifications/:id/resolve` | Mark alert as acknowledged | Yes |
+If the server is unreachable, points are buffered locally in `pending_upload.jsonl` and retried automatically on subsequent updates.

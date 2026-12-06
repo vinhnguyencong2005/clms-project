@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CLMS — Parent Monitoring Dashboard</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- AUTH VIEW -->
+  <div id="authView" class="auth-container">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>CLMS Parent Portal</h1>
+          <p class="muted">Children's Location Monitoring System</p>
+        </div>
+      </div>
+
+      <div class="tab-bar">
+        <button type="button" class="tab-btn active" data-tab="loginTab">Login</button>
+        <button type="button" class="tab-btn" data-tab="registerTab">Register</button>
+        <button type="button" class="tab-btn" data-tab="resetTab">Reset Password</button>
+      </div>
+
+      <div id="authMessage" class="alert-banner hidden"></div>
+
+      <!-- Login Form -->
+      <div id="loginTab" class="tab-panel active">
+        <form id="loginForm" class="stack">
+          <label>
+            <span>Email</span>
+            <input type="email" id="loginEmail" required placeholder="parent@example.com" />
+          </label>
+          <label>
+            <span>Password</span>
+            <input type="password" id="loginPassword" required placeholder="••••••••" />
+          </label>
+          <button type="submit" class="btn btn-primary">Sign In (Request OTP)</button>
+        </form>
+
+        <form id="otpForm" class="stack hidden">
+          <div id="devOtpBanner" class="info-banner hidden"></div>
+          <label>
+            <span>6-Digit OTP Code</span>
+            <input type="text" id="otpCode" maxlength="6" required placeholder="123456" />
+          </label>
+          <button type="submit" class="btn btn-primary">Verify OTP & Enter Dashboard</button>
+          <button type="button" id="backToLoginBtn" class="btn btn-ghost">Back</button>
+        </form>
+      </div>
+
+      <!-- Register Form -->
+      <div id="registerTab" class="tab-panel">
+        <form id="registerForm" class="stack">
+          <label>
+            <span>Full Name</span>
+            <input type="text" id="regName" required placeholder="Nguyen Van A" />
+          </label>
+          <label>
+            <span>Email</span>
+            <input type="email" id="regEmail" required placeholder="parent@example.com" />
+          </label>
+          <label>
+            <span>Password (min 8 chars, upper, lower, digit)</span>
+            <input type="password" id="regPassword" required placeholder="StrongPass123" />
+          </label>
+          <button type="submit" class="btn btn-primary">Create Parent Account</button>
+        </form>
+      </div>
+
+      <!-- Reset Password Form -->
+      <div id="resetTab" class="tab-panel">
+        <form id="resetRequestForm" class="stack">
+          <label>
+            <span>Registered Email</span>
+            <input type="email" id="resetEmail" required placeholder="parent@example.com" />
+          </label>
+          <button type="submit" class="btn btn-primary">Send Reset OTP</button>
+        </form>
+
+        <form id="resetConfirmForm" class="stack hidden">
+          <div id="devResetOtpBanner" class="info-banner hidden"></div>
+          <label>
+            <span>Reset OTP</span>
+            <input type="text" id="resetOtp" maxlength="6" required placeholder="123456" />
+          </label>
+          <label>
+            <span>New Password</span>
+            <input type="password" id="resetNewPassword" required placeholder="NewStrongPass123" />
+          </label>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="dashboardView" class="dashboard hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-dot"></div>
+        <strong>CLMS Parent Monitor</strong>
+        <span id="sseStatusPill" class="pill pill-warn">Connecting SSE...</span>
+      </div>
+      <div class="topbar-center">
+        <span class="muted small">Android Endpoint:</span>
+        <code id="androidEndpointCode" class="endpoint-code"></code>
+        <button type="button" id="copyEndpointBtn" class="btn btn-sm btn-outline">Copy URL</button>
+      </div>
+      <div class="topbar-right">
+        <span id="parentEmailLabel" class="muted small"></span>
+        <button type="button" id="logoutBtn" class="btn btn-sm btn-outline">Logout</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- LEFT SIDEBAR -->
+      <aside class="panel left-panel">
+        <!-- Children Section -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Children & Devices</h2>
+          </div>
+          <div id="childrenList" class="list-stack"></div>
+          <form id="addChildForm" class="inline-form">
+            <input type="text" id="childNameInput" placeholder="Child name (e.g. Minh)" required />
+            <input type="text" id="childDeviceInput" placeholder="Device ID (e.g. child-device-01)" value="child-device-01" required />
+            <button type="submit" class="btn btn-primary btn-sm">+ Add Child</button>
+          </form>
+          <div id="selectedChildMeta" class="meta-box hidden">
+            <div class="row-between">
+              <span class="small muted">Device Token:</span>
+              <button type="button" id="copyDeviceTokenBtn" class="btn btn-xs btn-outline">Copy</button>
+            </div>
+            <code id="selectedDeviceToken" class="token-code"></code>
+            <div class="stack-sm mt-6">
+              <span class="small muted">Sampling Interval (Parent Control):</span>
+              <div class="row-gap">
+                <select id="childIntervalSelect" class="flex-1">
+                  <option value="">Auto (10s default)</option>
+                  <option value="2">2s (High freq)</option>
+                  <option value="5">5s</option>
+                  <option value="10">10s</option>
+                  <option value="15">15s</option>
+                  <option value="30">30s</option>
+                  <option value="60">60s</option>
+                </select>
+                <button type="button" id="saveIntervalBtn" class="btn btn-xs btn-primary">Save</button>
+              </div>
+              <span class="small muted">Near-edge (2s) &amp; low-battery (&lt;10% → 30s) safety rules still override.</span>
+            </div>
+            <button type="button" id="deleteChildBtn" class="btn btn-xs btn-danger full-width">Remove Child</button>
+          </div>
+        </section>
+
+        <!-- Live Telemetry Section -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Live Telemetry</h2>
+            <span id="zoneStatusBadge" class="pill pill-idle">NO DATA</span>
+          </div>
+          <div id="locationUnknownBanner" class="alert-banner hidden">
+            Location Unknown (&gt;60s without valid GPS fix — showing last known position).
+          </div>
+          <div class="telemetry-grid">
+            <div><span class="lbl">Coordinates</span><strong id="telCoords">--</strong></div>
+            <div><span class="lbl">Accuracy</span><strong id="telAccuracy">--</strong></div>
+            <div><span class="lbl">Battery</span><strong id="telBattery">--</strong></div>
+            <div><span class="lbl">Interval</span><strong id="telInterval">--</strong></div>
+            <div><span class="lbl">Edge Dist</span><strong id="telEdgeDist">--</strong></div>
+            <div><span class="lbl">Provider</span><strong id="telProvider">--</strong></div>
+          </div>
+          <div class="small muted mt-6">Last Update (UTC): <span id="telLastUpdate">--</span></div>
+        </section>
+
+        <!-- Safe Zones (Geofences) Section -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Safe Zones</h2>
+            <button type="button" id="viewAuditBtn" class="btn btn-xs btn-outline">Audit Log</button>
+          </div>
+
+          <form id="geofenceForm" class="stack-sm">
+            <input type="text" id="gfNameInput" placeholder="Zone name (e.g. Home / School)" required />
+            <div class="row-gap">
+              <button type="button" id="modeCircleBtn" class="btn btn-sm btn-primary flex-1">Circle</button>
+              <button type="button" id="modePolyBtn" class="btn btn-sm btn-outline flex-1">4-Point Area</button>
+            </div>
+
+            <div id="circleControls" class="stack-sm">
+              <div class="small muted" id="circleHint">Click on the map to pick circle center.</div>
+              <label class="row-between small">
+                <span>Radius (50–2000 m): <strong id="radiusValueLabel">250 m</strong></span>
+              </label>
+              <input type="range" id="gfRadiusRange" min="50" max="2000" step="10" value="250" />
+            </div>
+
+            <div id="polyControls" class="stack-sm hidden">
+              <div class="small muted" id="polyHint">Click 4 points on the map (0/4 picked).</div>
+              <button type="button" id="clearPolyBtn" class="btn btn-xs btn-outline">Reset 4 Points</button>
+            </div>
+
+            <div class="row-gap">
+              <label class="flex-1 small">
+                <span>Start UTC (opt)</span>
+                <input type="text" id="gfStartUtc" placeholder="07:00" />
+              </label>
+              <label class="flex-1 small">
+                <span>End UTC (opt)</span>
+                <input type="text" id="gfEndUtc" placeholder="18:00" />
+              </label>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm">Save Safe Zone</button>
+          </form>
+
+          <div id="geofenceList" class="list-stack mt-8"></div>
+        </section>
+      </aside>
+
+      <!-- CENTER MAP -->
+      <section class="panel map-panel">
+        <div class="map-toolbar">
+          <button type="button" id="centerChildBtn" class="btn btn-sm btn-outline">Center on Child</button>
+          <button type="button" id="toggleTrailBtn" class="btn btn-sm btn-outline">Trail: ON</button>
+          <button type="button" id="toggleSimBtn" class="btn btn-sm btn-outline">Simulate GPS Click: OFF</button>
+          <span id="mapModeBanner" class="small muted"></span>
+        </div>
+        <div id="map"></div>
+      </section>
+
+      <!-- RIGHT ALERTS PANEL -->
+      <aside class="panel right-panel">
+        <section class="card full-height">
+          <div class="card-header">
+            <h2>Alerts <span id="unreadBadge" class="pill pill-idle">0</span></h2>
+            <button type="button" id="ackAllBtn" class="btn btn-xs btn-outline">Ack All</button>
+          </div>
+          <div id="notificationsList" class="alerts-stack"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- RE-AUTH MODAL (SEC2) -->
+  <div id="reauthModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Confirm Password (SEC2)</h3>
+      <p class="muted small" id="reauthDesc">Re-authentication is required to modify safe-zone settings.</p>
+      <form id="reauthForm" class="stack">
+        <input type="password" id="reauthPasswordInput" required placeholder="Enter your parent password" />
+        <div class="row-gap">
+          <button type="button" id="reauthCancelBtn" class="btn btn-outline flex-1">Cancel</button>
+          <button type="submit" class="btn btn-primary flex-1">Confirm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- AUDIT LOG MODAL (SEC2) -->
+  <div id="auditModal" class="modal hidden">
+    <div class="modal-card modal-wide">
+      <div class="card-header">
+        <h3>Safe-Zone Audit Log</h3>
+        <button type="button" id="auditCloseBtn" class="btn btn-xs btn-outline">Close</button>
+      </div>
+      <div id="auditLogBody" class="audit-list"></div>
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="app.js"></script>
+</body>
+</html>
