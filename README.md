@@ -7,7 +7,7 @@ A real-time, privacy-focused IoT tracking and geofencing platform designed for p
 ## 🏛 System Architecture
 
 ```text
- [ Arduino / GPS Device ]  --(MQTT via TLS)-->  [ MQTT Broker (Aedes / Mosquitto / EMQX) ]
+ [ Arduino / GPS Device ]  --(MQTT, TLS optional)-->  [ MQTT Broker (Aedes / Mosquitto / EMQX) ]
                                                               │
                                                        (Pub / Sub)
                                                               ▼
@@ -26,7 +26,7 @@ A real-time, privacy-focused IoT tracking and geofencing platform designed for p
      - **Circular zones**: Haversine distance formula ($\text{Distance} \le \text{Radius} \implies \text{Safe}$).
      - **4-Point zones**: Ray-Casting (Point-in-Polygon) algorithm.
    - Pushes instantaneous WebSocket events (`ALERT_OUT_OF_BOUNDS`, `ALERT_LOW_BATTERY`) to connected parents.
-   - Zero-dependency ready: operates out-of-the-box with persistent local JSON store or connects to MongoDB. Includes an in-process embedded MQTT broker for local testing.
+   - Zero-dependency ready: data is stored in a persistent local JSON file (`clms-backend/data/clms_dev_db.json`). Mongoose schemas for MongoDB are prepared in `src/models/` but not wired in yet. Includes an in-process embedded MQTT broker for local testing.
 3. **Parent Web Portal (React.js)**:
    - Real-time Leaflet OpenStreetMap with live marker pulse and GPS accuracy circle.
    - Interactive Geofence Drawer: click-to-draw circular safe zones and 4-point bounding polygons.
@@ -38,13 +38,28 @@ A real-time, privacy-focused IoT tracking and geofencing platform designed for p
 ## 🚀 Quick Start Guide
 
 ### Prerequisites
-- Node.js (v18+) & npm
+- Node.js **v20+** & npm (`npm run dev` uses `concurrently`, which does not run on Node 18)
 
-### 1. Launch All Services (Backend & Frontend)
+### 1. Install dependencies and configure
+```bash
+cd clms-project
+npm install
+npm install --prefix clms-backend
+npm install --prefix clms-frontend
+npm install --prefix simulator
+cp clms-backend/.env.example clms-backend/.env
+```
+
+### 2. Launch All Services (Backend & Frontend)
 Run the root command to launch both servers concurrently:
 ```bash
-cd /home/vinhnc/.gemini/antigravity/scratch/clms-project
 npm run dev
+```
+
+If you are stuck on Node 18, start the two servers in separate terminals instead:
+```bash
+cd clms-backend && node src/server.js    # terminal 1
+cd clms-frontend && npx vite             # terminal 2
 ```
 
 This starts:
@@ -89,6 +104,16 @@ Interactive terminal controls:
 - `[4]`: Teleport back inside safe zone
 - `[5]`: Simulate Low Battery (14%)
 - `[A]`: Start auto-walking mode
+
+---
+
+## ✅ Running the End-to-End Test
+
+```bash
+cd clms-backend
+node tests/verifyE2E.js
+```
+It starts the broker and API, logs in as the demo parent, publishes telemetry inside and outside the safe zone over MQTT, and checks that an `OUT_OF_BOUNDS` alert is stored. Note that it writes to `data/clms_dev_db.json`. (`npm test` currently only loads the math utilities.)
 
 ---
 
@@ -150,10 +175,10 @@ $$\text{Intersections is Odd} \implies \textbf{Inside Polygon}$$
 clms-project/
 ├── clms-backend/
 │   ├── src/
-│   │   ├── config/          # Database (MongoDB / JSON fallback) & MQTT config
+│   │   ├── config/          # Database connection attempt & MQTT config
 │   │   ├── controllers/     # Auth, Children, Geofences, Notifications
 │   │   ├── middleware/      # JWT validation, Rate limiters
-│   │   ├── models/          # User, Child, Geofence, AlertHistory schemas
+│   │   ├── models/          # Mongoose schemas (prepared, not used yet)
 │   │   ├── services/        # MQTT Listener, Geofence Engine, Socket.io, Embedded Aedes Broker
 │   │   ├── utils/           # Haversine distance & Ray-Casting math utilities
 │   │   ├── app.js           # Express app setup
