@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CLMS GPS Collector</string>
+    <string name="status_idle">IDLE</string>
+    <string name="status_tracking">TRACKING</string>
+    <string name="title_telemetry">Live GPS Telemetry</string>
+    <string name="title_controls">Tracking Controls</string>
+    <string name="title_collected">Collected Data</string>
+    <string name="hint_device_id">Device ID (e.g. child-device-01)</string>
+    <string name="default_device_id">child-device-01</string>
+    <string name="label_active_interval">Active Sampling Interval</string>
+    <string name="default_interval_mode">10s (Default)</string>
+    <string name="hint_server_url">Server Endpoint (optional)</string>
+    <string name="default_server_url">http://10.0.2.2:8080/api/v1/locations</string>
+    <string name="label_stream_server">Stream to Server (HTTP POST)</string>
+    <string name="btn_start_tracking">Start Live Tracking</string>
+    <string name="btn_stop_tracking">Stop Tracking</string>
+    <string name="btn_export_csv">Export CSV</string>
+    <string name="btn_clear_log">Clear Log</string>
+    <string name="placeholder_dash">--</string>
+    <string name="placeholder_logs">No GPS readings collected yet. Tap Start Live Tracking to begin.</string>
+</resources>
