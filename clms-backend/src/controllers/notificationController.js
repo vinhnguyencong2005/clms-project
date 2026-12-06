@@ -27,10 +27,16 @@ async function getNotifications(req, res) {
 async function resolveNotification(req, res) {
   try {
     const { id } = req.params;
-    const updated = await Alerts.findByIdAndUpdate(id, { resolved: true });
-    if (!updated) {
+    const alert = await Alerts.findById(id);
+    if (!alert) {
       return res.status(404).json({ success: false, message: 'Notification not found.' });
     }
+
+    if (alert.parentId !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Unauthorized to modify this notification.' });
+    }
+
+    const updated = await Alerts.findByIdAndUpdate(id, { resolved: true });
     res.json({ success: true, notification: updated });
   } catch (err) {
     console.error('[NotificationController] resolveNotification error:', err);

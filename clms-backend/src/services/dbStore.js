@@ -283,6 +283,9 @@ const Alerts = {
     // Sort descending by timestamp
     return results.sort((a, b) => b.timestamp - a.timestamp);
   },
+  async findById(id) {
+    return memoryData.alerts.find(a => a._id === id || a.id === id) || null;
+  },
   async create(alertData) {
     const id = generateId();
     const newAlert = {

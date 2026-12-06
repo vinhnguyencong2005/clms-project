@@ -123,6 +123,10 @@ async function simulateLocation(req, res) {
       return res.status(404).json({ success: false, message: 'Child not found.' });
     }
 
+    if (child.parentId !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Unauthorized to simulate this child.' });
+    }
+
     const telemetry = {
       lat: typeof lat === 'number' ? lat : child.lastLocation.lat,
       lng: typeof lng === 'number' ? lng : child.lastLocation.lng,
