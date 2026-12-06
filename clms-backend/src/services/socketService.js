@@ -1,3 +1,7 @@
+const jwt = require('jsonwebtoken');
+const { JWT_SECRET } = require('../middleware/authMiddleware');
+const { Children } = require('./dbStore');
+
 let io = null;
 
 /**
@@ -13,23 +17,43 @@ function initSocket(server) {
     }
   });
 
-  io.on('connection', (socket) => {
-    console.log(`[WebSocket] Client connected: ${socket.id}`);
+  // Reject connections without a valid JWT
+  io.use((socket, next) => {
+    const token = socket.handshake.auth && socket.handshake.auth.token;
+    if (!token) {
+      return next(new Error('Authentication required.'));
+    }
+    try {
+      socket.user = jwt.verify(token, JWT_SECRET); // { id, email }
+      next();
+    } catch (err) {
+      next(new Error('Invalid or expired token.'));
+    }
+  });
 
-    // Join room for specific parent to receive private alerts
+  io.on('connection', (socket) => {
+    console.log(`[WebSocket] Client connected: ${socket.id} (parent ${socket.user.id})`);
+
+    // Join the authenticated parent's private room automatically
+    socket.join(`parent_${socket.user.id}`);
+
+    // Kept for compatibility: only the parent's own room may be joined
     socket.on('subscribe_parent', (parentId) => {
-      if (parentId) {
-        socket.join(`parent_${parentId}`);
-        console.log(`[WebSocket] Socket ${socket.id} joined room parent_${parentId}`);
+      if (parentId !== socket.user.id) {
+        console.warn(`[WebSocket] Socket ${socket.id} denied room parent_${parentId}`);
       }
     });
 
-    // Join room for specific device
-    socket.on('subscribe_device', (deviceId) => {
-      if (deviceId) {
-        socket.join(`device_${deviceId}`);
-        console.log(`[WebSocket] Socket ${socket.id} joined room device_${deviceId}`);
+    // Join room for a device that belongs to this parent
+    socket.on('subscribe_device', async (deviceId) => {
+      if (!deviceId) return;
+      const child = await Children.findOne({ deviceId });
+      if (!child || child.parentId !== socket.user.id) {
+        console.warn(`[WebSocket] Socket ${socket.id} denied room device_${deviceId}`);
+        return;
       }
+      socket.join(`device_${deviceId}`);
+      console.log(`[WebSocket] Socket ${socket.id} joined room device_${deviceId}`);
     });
 
     socket.on('disconnect', () => {

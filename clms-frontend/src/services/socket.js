@@ -12,6 +12,8 @@ export function connectSocket(parentId) {
 
   // Connect to the same origin (Vite proxy will forward /socket.io to backend)
   socket = io(window.location.origin, {
+    // Read the token on every (re)connect so the server can verify the parent
+    auth: (cb) => cb({ token: localStorage.getItem('clms_token') }),
     transports: ['websocket', 'polling'],
     reconnectionAttempts: 10,
     reconnectionDelay: 2000
@@ -22,6 +24,10 @@ export function connectSocket(parentId) {
     if (parentId) {
       socket.emit('subscribe_parent', parentId);
     }
+  });
+
+  socket.on('connect_error', (err) => {
+    console.warn('[WebSocket] Connection rejected:', err.message);
   });
 
   socket.on('disconnect', (reason) => {
